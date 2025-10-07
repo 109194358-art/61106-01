@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>迷宮遊戲</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f4f8;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            flex-direction: column;
+        }
+
+        #game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            padding: 24px;
+        }
+
+        #game-title {
+            font-size: 2.25rem;
+            font-weight: 700;
+            color: #1a202c;
+            margin-bottom: 20px;
+        }
+
+        #message-box {
+            height: 40px;
+            text-align: center;
+            margin-top: 10px;
+            color: #4a5568;
+            font-size: 1rem;
+            font-weight: 600;
+        }
+
+        #maze-canvas {
+            border: 2px solid #cbd5e0;
+            border-radius: 8px;
+            background-color: #e2e8f0;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div id="game-container" class="max-w-md w-full">
+        <h1 id="game-title" class="text-3xl font-bold text-gray-800 mb-6">迷宮遊戲</h1>
+        <canvas id="maze-canvas" class="border-2 border-gray-300 rounded-lg shadow-inner"></canvas>
+        <div id="message-box" class="mt-4 text-center text-lg font-semibold text-gray-700"></div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const canvas = document.getElementById('maze-canvas');
+            const ctx = canvas.getContext('2d');
+            const messageBox = document.getElementById('message-box');
+            
+            let maze = [];
+            const rows = 25;
+            const cols = 25;
+            const cellSize = 25;
+            let viewRadius = 3; // 視野半徑
+            const initialViewRadius = 3;
+            const boostedViewRadius = 6;
+            const boostDuration = 5000; // 視野提升效果持續時間 (毫秒)
+
+            let player = { x: 0, y: 0 };
+            let exit = { x: 0, y: 0 };
+            let powerUp = { x: -1, y: -1 };
+            let isAnimating = false;
+
+            // 調整 canvas 大小以適應迷宮
+            canvas.width = cols * cellSize;
+            canvas.height = rows * cellSize;
+
+            // 初始化迷宮並生成
+            function generateMaze() {
+                // 使用深度優先搜尋演算法生成迷宮
+                const directions = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+
+                maze = Array.from({ length: rows }, () => Array(cols).fill(1)); // 1 = 牆壁, 0 = 路徑
+                let stack = [];
+
+                // 隨機選擇起點
+                player.x = Math.floor(Math.random() * cols);
+                player.y = Math.floor(Math.random() * rows);
+
+                maze[player.y][player.x] = 0;
+                stack.push([player.x, player.y]);
+
+                while (stack.length > 0) {
+                    const [x, y] = stack[stack.length - 1];
+                    const neighbors = [];
+
+                    for (const [dx, dy] of directions) {
+                        const nx = x + dx * 2;
+                        const ny = y + dy * 2;
+                        if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && maze[ny][nx] === 1) {
+                            neighbors.push([nx, ny, dx, dy]);
+                        }
+                    }
+
+                    if (neighbors.length > 0) {
+                        const [nx, ny, dx, dy] = neighbors[Math.floor(Math.random() * neighbors.length)];
+                        maze[ny][nx] = 0;
+                        maze[y + dy][x + dx] = 0;
+                        stack.push([nx, ny]);
+                    } else {
+                        stack.pop();
+                    }
+                }
+                
+                // 隨機選擇出口
+                do {
+                    exit.x = Math.floor(Math.random() * cols);
+                    exit.y = Math.floor(Math.random() * rows);
+                } while (exit.x === player.x && exit.y === player.y);
+
+                // 隨機放置加分道具
+                do {
+                    powerUp.x = Math.floor(Math.random() * cols);
+                    powerUp.y = Math.floor(Math.random() * rows);
+                } while (maze[powerUp.y][powerUp.x] === 1 || (powerUp.x === player.x && powerUp.y === player.y) || (powerUp.x === exit.x && powerUp.y === exit.y));
+            }
+
+            // 繪製迷宮
+            function drawMaze() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                
+                // 繪製迷霧
+                ctx.fillStyle = '#1a202c';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                for (let y = 0; y < rows; y++) {
+                    for (let x = 0; x < cols; x++) {
+                        // 使用曼哈頓距離來判斷是否在視野範圍內
+                        const distance = Math.abs(x - player.x) + Math.abs(y - player.y);
+                        if (distance <= viewRadius || (x === exit.x && y === exit.y)) {
+                            // 繪製可見區域
+                            if (maze[y][x] === 1) {
+                                ctx.fillStyle = '#4a5568'; // 牆壁顏色
+                                ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+                            } else {
+                                ctx.fillStyle = '#e2e8f0'; // 路徑顏色
+                                ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+                            }
+                        }
+                    }
+                }
+
+                // 繪製加分道具
+                if (powerUp.x !== -1 && powerUp.y !== -1) {
+                    ctx.fillStyle = '#63b3ed'; // 藍色
+                    ctx.fillRect(powerUp.x * cellSize, powerUp.y * cellSize, cellSize, cellSize);
+                }
+                
+                // 繪製起點
+                ctx.fillStyle = '#f6ad55';
+                ctx.beginPath();
+                ctx.arc(player.x * cellSize + cellSize / 2, player.y * cellSize + cellSize / 2, cellSize / 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 繪製終點
+                ctx.fillStyle = '#48bb78';
+                ctx.fillRect(exit.x * cellSize, exit.y * cellSize, cellSize, cellSize);
+            }
+
+            // 遊戲初始化
+            function init() {
+                messageBox.textContent = '使用方向鍵移動小球，祝你好運！';
+                isAnimating = false;
+                viewRadius = initialViewRadius;
+                generateMaze();
+                drawMaze();
+            }
+            
+            // 處理鍵盤事件
+            document.addEventListener('keydown', (e) => {
+                if (isAnimating) return;
+
+                let newX = player.x;
+                let newY = player.y;
+
+                switch (e.key) {
+                    case 'ArrowUp':
+                        newY--;
+                        break;
+                    case 'ArrowDown':
+                        newY++;
+                        break;
+                    case 'ArrowLeft':
+                        newX--;
+                        break;
+                    case 'ArrowRight':
+                        newX++;
+                        break;
+                    default:
+                        return;
+                }
+
+                if (newX >= 0 && newX < cols && newY >= 0 && newY < rows && maze[newY][newX] === 0) {
+                    player.x = newX;
+                    player.y = newY;
+                    checkPowerUp();
+                    drawMaze();
+                    checkWin();
+                } else {
+                    messageBox.textContent = '碰！撞到牆了！';
+                }
+            });
+
+            // 檢查是否獲勝
+            function checkWin() {
+                if (player.x === exit.x && player.y === exit.y) {
+                    isAnimating = true;
+                    messageBox.textContent = '恭喜你！你贏了！🎉';
+                    setTimeout(() => {
+                        init();
+                    }, 2000);
+                }
+            }
+
+            // 檢查並使用加分道具
+            function checkPowerUp() {
+                if (player.x === powerUp.x && player.y === powerUp.y) {
+                    messageBox.textContent = '獲得視野提升！';
+                    viewRadius = boostedViewRadius;
+                    powerUp.x = -1; // 移除道具
+                    setTimeout(() => {
+                        viewRadius = initialViewRadius;
+                        messageBox.textContent = '視野恢復正常。';
+                        drawMaze();
+                    }, boostDuration);
+                }
+            }
+
+            init();
+        });
+    </script>
+</body>
+</html>
